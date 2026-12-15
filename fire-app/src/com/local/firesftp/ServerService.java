@@ -144,7 +144,7 @@ public class ServerService extends Service implements Runnable {
 
     private void unpackWebIfNeeded(File base) throws IOException {
         File web = new File(base, "web");
-        File marker = new File(web, ".v1");
+        File marker = new File(web, ".v2");
         if (marker.exists()) return;
         ZipInputStream z = new ZipInputStream(getAssets().open("web.zip"));
         ZipEntry e;

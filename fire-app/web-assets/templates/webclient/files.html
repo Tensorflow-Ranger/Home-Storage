@@ -41,6 +41,9 @@ explicit grant from the SFTPGo Team (support@sftpgo.com).
         </div>
         <div class="card-toolbar">
             <div class="d-flex justify-content-end" data-kt-filemanager-table-toolbar="base">
+                <button id="gallery_toggle" type="button" class="btn btn-flex btn-light me-3">
+                    <span id="gallery_toggle_label">Grid view</span>
+                </button>
                 {{- if .CanCreateDirs}}
                 <button id="id_create_dir_button" type="button" class="btn btn-flex btn-light-primary me-3">
                     <i class="ki-duotone ki-add-folder fs-2">
@@ -209,6 +212,23 @@ explicit grant from the SFTPGo Team (support@sftpgo.com).
 {{- define "extra_css"}}
 <link href="{{.StaticURL}}/assets/plugins/custom/datatables/datatables.bundle.css" rel="stylesheet" type="text/css"/>
 <link href="{{.StaticURL}}/vendor/imageviewer/imageviewer.css" rel="stylesheet" type="text/css"/>
+<style {{- if .CSPNonce}} nonce="{{.CSPNonce}}"{{- end}}>
+#file_manager_list .gallery-thumb{width:48px;height:48px;object-fit:cover;border-radius:6px;display:block;background:#eee}
+#file_manager_list_container.gallery-grid table thead{display:none}
+#file_manager_list_container.gallery-grid table,#file_manager_list_container.gallery-grid tbody{display:block;width:100%}
+#file_manager_list_container.gallery-grid tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+#file_manager_list_container.gallery-grid tbody tr{display:block;position:relative;border:1px solid #eee;border-radius:8px;overflow:hidden}
+#file_manager_list_container.gallery-grid tbody td{display:none;border:0;padding:0}
+#file_manager_list_container.gallery-grid tbody td:nth-child(2){display:block}
+#file_manager_list_container.gallery-grid tbody td:nth-child(1){display:block;position:absolute;top:6px;left:6px;z-index:2}
+#file_manager_list_container.gallery-grid .gallery-cell{display:block!important}
+#file_manager_list_container.gallery-grid .gallery-cell .iv-thumb{margin:0!important;display:block}
+#file_manager_list_container.gallery-grid .gallery-thumb{width:100%;height:130px;border-radius:0}
+#file_manager_list_container.gallery-grid tbody td:nth-child(2)>div{display:block;padding:8px;text-align:center}
+#file_manager_list_container.gallery-grid tbody td:nth-child(2) .gallery-cell{padding:0}
+#file_manager_list_container.gallery-grid .gallery-name{display:block;font-size:12px;padding:4px 6px;word-break:break-all}
+#file_manager_list_container.gallery-grid tbody td:nth-child(2)>div>i{font-size:3rem!important;margin:10px 0!important}
+</style>
 {{- end}}
 
 {{- define "extra_js"}}
@@ -635,12 +655,20 @@ explicit grant from the SFTPGo Team (support@sftpgo.com).
                                     icon_name = "ki-file-right"
                                 }
 
+                                if (row["type"] == "2" && /\.(jpe?g|png|gif|webp|bmp)$/i.test(row["name"])) {
+                                    return `<div class="d-flex align-items-center gallery-cell">
+                                            <a href="${row['url']}" class="iv-thumb me-4" tabindex="-1">
+                                                <img class="gallery-thumb" loading="lazy" decoding="async" alt="" src="${row['url']}" />
+                                            </a>
+                                            <a href="${row['url']}" class="gallery-name text-gray-800 text-hover-primary">${data}</a>
+                                        </div>`
+                                }
                                 return `<div class="d-flex align-items-center">
                                             <i class="ki-duotone ${icon_name} fs-2x text-primary me-4">
                                                 <i class="path1"></i>
                                                 <i class="path2"></i>
                                             </i>
-                                            <a href="${row['url']}" class="text-gray-800 text-hover-primary">${data}</a>
+                                            <a href="${row['url']}" class="gallery-name text-gray-800 text-hover-primary">${data}</a>
                                         </div>`
                             }
                             return data;
@@ -1003,8 +1031,31 @@ explicit grant from the SFTPGo Team (support@sftpgo.com).
             });
         }
 
+        $(function () {
+            var box = document.getElementById('file_manager_list_container');
+            var label = document.getElementById('gallery_toggle_label');
+            function apply(on) {
+                box.classList.toggle('gallery-grid', on);
+                label.textContent = on ? 'List view' : 'Grid view';
+                try { localStorage.setItem('galleryGrid', on ? '1' : '0'); } catch (e) {}
+            }
+            var saved = null;
+            try { saved = localStorage.getItem('galleryGrid'); } catch (e) {}
+            apply(saved === '1');
+            document.getElementById('gallery_toggle').addEventListener('click', function () {
+                apply(!box.classList.contains('gallery-grid'));
+            });
+        });
+
         var initLightbox = function() {
             document.getElementById('file_manager_list_body').addEventListener('click', function(e) {
+                var thumb = e.target.closest('a.iv-thumb');
+                if (thumb) {
+                    e.preventDefault();
+                    var eye = thumb.closest('tr').querySelector('a.iv-gallery-item');
+                    if (eye) eye.click();
+                    return;
+                }
                 var link = e.target.closest('a.iv-gallery-item');
                 if (!link) return;
                 e.preventDefault();
