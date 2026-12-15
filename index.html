@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone Photos</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --fg:#e8eaf0; --mute:#8b92a3; --acc:#6ea8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+           padding:12px 20px; background:rgba(15,17,21,.9); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  h1 { font-size:17px; margin:0 12px 0 0; }
+  .crumbs { flex:1; color:var(--mute); min-width:150px; }
+  .crumbs a { color:var(--acc); cursor:pointer; text-decoration:none; }
+  button, .btn { background:var(--acc); color:#0b1020; border:0; border-radius:8px; padding:8px 14px;
+                 font-weight:600; cursor:pointer; font-size:14px; }
+  button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  main { padding:20px; }
+  .folders { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .folder { background:var(--card); border:1px solid var(--line); padding:8px 12px; border-radius:8px; cursor:pointer; }
+  .folder:hover { border-color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px,1fr)); gap:12px; }
+  .tile { position:relative; aspect-ratio:1; background:var(--card); border-radius:10px; overflow:hidden; border:1px solid var(--line); }
+  .tile img { width:100%; height:100%; object-fit:cover; cursor:zoom-in; display:block; }
+  .tile .bar { position:absolute; inset:auto 0 0 0; padding:6px 8px; display:flex; justify-content:space-between; align-items:center; gap:6px;
+               background:linear-gradient(transparent, rgba(0,0,0,.8)); font-size:12px; opacity:0; transition:.15s; }
+  .tile:hover .bar { opacity:1; }
+  .tile .bar span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile .bar a { color:#fff; background:rgba(255,255,255,.18); padding:3px 8px; border-radius:6px; text-decoration:none; }
+  .empty, .status { color:var(--mute); text-align:center; padding:40px 0; }
+  .drop { outline:2px dashed var(--acc); outline-offset:-10px; }
+  #lightbox { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; align-items:center; justify-content:center; z-index:20; flex-direction:column; gap:12px; }
+  #lightbox.on { display:flex; }
+  #lightbox img { max-width:94vw; max-height:84vh; object-fit:contain; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--card); border:1px solid var(--line);
+           padding:10px 16px; border-radius:10px; display:none; z-index:30; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📷 Phone Photos</h1>
+  <div class="crumbs" id="crumbs"></div>
+  <input type="file" id="picker" accept="image/*" multiple hidden>
+  <button id="uploadBtn">⬆ Upload</button>
+</header>
+<main id="main">
+  <div class="folders" id="folders"></div>
+  <div class="grid" id="grid"></div>
+  <div class="status" id="status"></div>
+</main>
+<div id="lightbox"><img id="lbImg" alt=""><div><a class="btn" id="lbDl">Download</a> <button class="ghost" id="lbClose">Close</button></div></div>
+<div id="toast"></div>
+<script>
+let cwd = "";            // path relative to the server's root folder
+let files = [];
+const $ = id => document.getElementById(id);
+const enc = encodeURIComponent;
+const fileUrl = (name, dl) => `/api/file?path=${enc(cwd ? cwd + "/" + name : name)}${dl ? "&download=1" : ""}`;
+
+function toast(msg, ms = 3000) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", ms);
+}
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+async function load(path = cwd) {
+  $("status").textContent = "Loading…"; $("grid").innerHTML = ""; $("folders").innerHTML = "";
+  try {
+    const r = await fetch("/api/list?path=" + enc(path));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    cwd = path; files = d.files;
+    renderCrumbs();
+    $("folders").innerHTML = d.dirs.map(n => `<div class="folder" data-dir="${esc(n)}">📁 ${esc(n)}</div>`).join("");
+    $("grid").innerHTML = d.files.map(f => `
+      <div class="tile">
+        <img loading="lazy" src="${fileUrl(f.name)}" data-name="${esc(f.name)}" alt="${esc(f.name)}">
+        <div class="bar"><span>${esc(f.name)}</span><a href="${fileUrl(f.name, true)}">⬇</a></div>
+      </div>`).join("");
+    $("status").textContent = d.files.length ? "" : "No photos in this folder.";
+  } catch (e) { $("status").textContent = "Error: " + e.message; }
+}
+
+function renderCrumbs() {
+  const parts = cwd ? cwd.split("/") : [];
+  let acc = "", html = `<a data-p="">Pictures</a>`;
+  for (const p of parts) { acc = acc ? acc + "/" + p : p; html += ` / <a data-p="${esc(acc)}">${esc(p)}</a>`; }
+  $("crumbs").innerHTML = html;
+}
+
+$("crumbs").onclick = e => { if (e.target.dataset.p !== undefined) load(e.target.dataset.p); };
+$("folders").onclick = e => { const n = e.target.closest(".folder")?.dataset.dir; if (n) load(cwd ? cwd + "/" + n : n); };
+$("grid").onclick = e => {
+  if (e.target.tagName !== "IMG") return;
+  const n = e.target.dataset.name;
+  $("lbImg").src = fileUrl(n); $("lbDl").href = fileUrl(n, true); $("lightbox").classList.add("on");
+};
+$("lbClose").onclick = () => $("lightbox").classList.remove("on");
+$("lightbox").onclick = e => { if (e.target.id === "lightbox") $("lightbox").classList.remove("on"); };
+addEventListener("keydown", e => { if (e.key === "Escape") $("lightbox").classList.remove("on"); });
+
+async function upload(list) {
+  const imgs = [...list].filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp|heic)$/i.test(f.name));
+  if (!imgs.length) return toast("No image files selected");
+  let ok = 0;
+  for (const [i, f] of imgs.entries()) {
+    toast(`Uploading ${i + 1}/${imgs.length}: ${f.name}`, 60000);
+    try {
+      const r = await fetch(`/api/upload?path=${enc(cwd)}&name=${enc(f.name)}`, { method: "POST", body: f });
+      if (!r.ok) throw new Error((await r.json()).error);
+      ok++;
+    } catch (e) { toast(`Failed ${f.name}: ${e.message}`, 5000); await new Promise(r => setTimeout(r, 1500)); }
+  }
+  toast(`Uploaded ${ok} of ${imgs.length}`);
+  load();
+}
+$("uploadBtn").onclick = () => $("picker").click();
+$("picker").onchange = e => { upload(e.target.files); e.target.value = ""; };
+for (const ev of ["dragenter", "dragover"]) addEventListener(ev, e => { e.preventDefault(); document.body.classList.add("drop"); });
+for (const ev of ["dragleave", "drop"]) addEventListener(ev, e => { e.preventDefault(); document.body.classList.remove("drop"); });
+addEventListener("drop", e => upload(e.dataTransfer.files));
+
+load("");
+</script>
+</body>
+</html>
